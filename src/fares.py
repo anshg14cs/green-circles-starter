@@ -13,8 +13,8 @@ from src.contracts import RouteOption, TravelPassType as Pass
 PASS_LABELS = {
     Pass.OLDER_PERSON: "Older person's travel pass",
     Pass.DISABLED_PERSON: "Disabled person's travel pass",
-    Pass.DISABLED_PLUS: "Disabled Plus / Travel Plus pass",
-    Pass.TRAVEL_PLUS: "Travel Plus / Disabled Plus pass",
+    Pass.DISABLED_PLUS: "Disabled Plus pass",
+    Pass.TRAVEL_PLUS: "Travel Plus pass",
     Pass.TRAVEL_VOUCHERS: "Travel Vouchers",
     Pass.SENIOR_RAILCARD: "Senior Railcard",
     Pass.NONE: "No travel pass",

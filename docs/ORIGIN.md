@@ -34,4 +34,5 @@ fabricate coordinates or claim that live location was found.
 
 The success state shows **Your starting point**, the station name and **Location
 found** for automatic matches, or **Starting point selected** for confirmed/manual
-choices. Origin names do not change the fixed demonstration routing or fare rules.
+choices. Origin names do not trigger live routing or change fare rules. Preferences rank
+the separate fictional route catalogue.

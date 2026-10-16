@@ -41,6 +41,8 @@ class RouteOption:
     steps: List[JourneyStep] = field(default_factory=list)
     fare_service: Optional[str] = None
     within_greater_manchester: Optional[bool] = None
+    step_free: bool = False
+    wheelchair_accessible: bool = False
 
 
 class TravelPassType(str, Enum):

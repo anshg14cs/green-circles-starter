@@ -7,10 +7,12 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 
 from src.browser_controls import browser_control
-from src.contracts import BookingRequest, JourneyStep, RouteOption, TravelPreferences, TravelRequest
-from src.route_overview import journey_summary, route_timeline
+from src.ai_preferences import parse_travel_request
+from src.contracts import BookingRequest, TravelPreferences, TravelRequest
+from src.route_overview import journey_summary, route_timeline, stop_display_name
 from src.fares import PASS_LABELS, get_fare_for_journey, journey_modes, relevant_passes
 from src.origin import render_origin
+from src.route_engine import get_bookable_demo_route, recommendation_reason, select_best_route
 
 st.set_page_config(page_title="Stockport Go", page_icon="🚌", layout="centered")
 st.markdown("""
@@ -85,6 +87,7 @@ PREFERENCES = {
 for key, value in {"screen": "plan", "origin": "", "destination": "", "pending_destination": "",
                    "location_status": "locating", "latitude": None, "longitude": None,
                    "step_index": 0, "selected_travel_pass": None, "has_tram_train_addon": False,
+                   "speech_detected_needs": [], "speech_notice": "",
                    **dict.fromkeys(PREFERENCES, False)}.items():
     st.session_state.setdefault(key, value)
 
@@ -105,26 +108,17 @@ def go_to(screen):
 
 
 def choose_destination(text):
+    st.session_state.speech_notice = ""
     st.session_state.pending_destination = text.strip()
     go_to("confirm")
 
 
-def demo_route(bookable=False):
-    return RouteOption(
-        id="demo-minibus" if bookable else "demo-bus",
-        name="Example accessible minibus" if bookable else "Example bus journey", duration_minutes=30,
-        walking_minutes=5, changes=0, accessible=True, bookable=bookable,
-        booking_type="prototype_request" if bookable else None,
-        fare_service="ring_and_ride" if bookable else "bee_bus", within_greater_manchester=True,
-        steps=[
-            JourneyStep("Walk or wheel to the example bus stop.", "walk", "Example bus stop"),
-            JourneyStep("Take the example bus. This is a demonstration service.", "bus", "Example bus stop"),
-            JourneyStep("Stay on the bus until the example destination stop.", "bus", "Example midway stop"),
-            JourneyStep("Your example stop is next. Get ready to leave the bus.", "bus", "Example destination stop"),
-            JourneyStep("This is your example stop. Get off here. The demonstration journey is complete.",
-                        "bus", "Example destination stop"),
-        ],
-    )
+def render_preferences(title):
+    with st.expander(title):
+        st.write("Choose anything that would help you.")
+        for key, label in PREFERENCES.items():
+            st.session_state[f"_{key}"] = st.session_state[key]
+            st.checkbox(label, key=f"_{key}", on_change=remember, args=(key,))
 
 
 def demo_notice():
@@ -151,19 +145,29 @@ if st.session_state.screen in ("plan", "confirm"):
     render_origin()
 
     if st.session_state.screen == "plan":
+        if st.session_state.speech_notice:
+            st.info(st.session_state.speech_notice)
         st.header("Where would you like to go?")
         voice = browser_control(data={"kind": "destination"}, key="destination_voice",
                                 on_event_change=lambda: None)
         if voice.event and voice.event.get("text", "").strip():
-            choose_destination(voice.event["text"])
+            parsed = parse_travel_request(voice.event["text"])
+            detected = [key for key in PREFERENCES if getattr(parsed, key)]
+            st.session_state.speech_detected_needs = detected
+            for key in detected:
+                st.session_state[key] = True
+            if parsed.destination:
+                choose_destination(parsed.destination)
+            st.session_state.speech_notice = ("Your travel needs are saved. Where would you like to go?" if detected
+                                              else "Please tell us where you would like to go.")
+            st.rerun()
         st.subheader("Popular places")
-        places = ("Home", "Stepping Hill Hospital", "Merseyway Shopping Centre", "Stockport Interchange")
+        places = ("Stepping Hill Hospital", "Merseyway Shopping Centre", "Stockport Interchange")
         columns = st.columns(2)
         for index, place in enumerate(places):
             with columns[index % 2]:
                 if st.button(place, use_container_width=True):
                     choose_destination(place)
-        st.caption("Home is a demo shortcut. No home address is saved.")
         with st.expander("Prefer to type your destination?"):
             typed = st.text_input("Destination", key="typed_destination")
             if st.button("Use this destination", use_container_width=True):
@@ -171,18 +175,18 @@ if st.session_state.screen in ("plan", "confirm"):
                     choose_destination(typed)
                 else:
                     st.error("Please enter a destination.")
-        with st.expander("Your travel needs (optional)"):
-            st.write("Choose anything that would help you.")
-            for key, label in PREFERENCES.items():
-                st.session_state[f"_{key}"] = st.session_state[key]
-                st.checkbox(label, key=f"_{key}", on_change=remember, args=(key,))
-        st.caption("Speech input may use your browser's online speech service.")
+        render_preferences("Your travel needs (optional)")
+        st.caption("Voice requests may use online speech and language services.")
+
     else:
         st.header("You said:")
         st.markdown('<div class="instruction">' + escape(st.session_state.pending_destination) + '</div>',
                     unsafe_allow_html=True)
-        if st.session_state.pending_destination == "Home":
-            st.info("Home is a demonstration destination. We do not have your home address.")
+        detected = [PREFERENCES[key] for key in st.session_state.speech_detected_needs if st.session_state[key]]
+        if detected:
+            st.write("We also understood:")
+            st.markdown("\n".join("- " + label for label in detected))
+        render_preferences("Review your travel needs")
         ready = bool(st.session_state.origin.strip())
         if not ready:
             st.info("Please choose your starting station above.")
@@ -192,7 +196,7 @@ if st.session_state.screen in ("plan", "confirm"):
                 st.session_state.origin.strip(), st.session_state.destination,
                 TravelPreferences(**{key: st.session_state[key] for key in PREFERENCES}),
             )
-            st.session_state.route = demo_route()
+            st.session_state.route = select_best_route(st.session_state.travel_request)
             st.session_state.pop("booking_request", None)
             go_to("overview")
         if st.button("Try again", use_container_width=True):
@@ -203,12 +207,21 @@ if st.session_state.screen in ("plan", "confirm"):
 elif st.session_state.screen == "overview":
     st.header("Directions")
     request, route = st.session_state.travel_request, st.session_state.route
+    if route is None:
+        st.error("No sample journey meets your access needs. Please review your travel needs.")
+        if st.button("Back", use_container_width=True):
+            go_to("plan")
+        st.stop()
     st.write("From")
     st.subheader("📍 " + request.origin)
     st.write("To")
     st.subheader("📍 " + request.destination)
-    if route.bookable:
-        st.write(route.name)
+    st.write(route.name)
+    reason = recommendation_reason(route, request.preferences)
+    if reason:
+        st.write(reason)
+    if not route.step_free or not route.wheelchair_accessible:
+        st.write("Includes steps; not wheelchair accessible.")
     st.subheader("Journey summary")
     st.markdown(journey_summary(route), unsafe_allow_html=True)
     if route.bookable:
@@ -224,11 +237,11 @@ elif st.session_state.screen == "overview":
     selected = [label for key, label in PREFERENCES.items() if getattr(request.preferences, key)]
     if selected:
         st.write("Your needs: " + ", ".join(selected))
-    st.markdown('<p class="overview-demo-note">Demo route and facilities only — unverified and not matched to your location or needs.</p>',
+    st.markdown('<p class="overview-demo-note">Prototype journey data — not live routing. Stop facilities are unverified.</p>',
                 unsafe_allow_html=True)
-    alternative = "Show ordinary bus demo" if route.bookable else "Try bookable minibus demo"
+    alternative = "View standard bus option" if route.bookable else "View accessible transport option"
     if st.button(alternative, use_container_width=True):
-        st.session_state.route = demo_route(bookable=not route.bookable)
+        st.session_state.route = select_best_route(request) if route.bookable else get_bookable_demo_route()
         st.session_state.pop("booking_request", None)
         go_to("overview")
     if st.button("Back", use_container_width=True):
@@ -290,15 +303,17 @@ elif st.session_state.screen == "booking_ready":
     st.header("Booking request ready")
     st.write("In a real service, this request would now be sent to the transport provider.")
     st.info("Prototype only. Nothing has been sent or reserved.")
-    if st.button("Start journey", type="primary", use_container_width=True):
+    if st.button("Continue to journey preview", type="primary", use_container_width=True):
         st.session_state.step_index = 0
         go_to("guidance")
     if st.button("Back", use_container_width=True):
         go_to("booking")
 
 else:
-    st.header("Your journey")
     route, request = st.session_state.route, st.session_state.travel_request
+    booking = st.session_state.get("booking_request")
+    is_preview = route.bookable and booking is not None and booking.booking_status == "ready_not_sent"
+    st.header("Journey preview" if is_preview else "Your journey")
     index = st.session_state.step_index
     step = route.steps[index]
     demo_notice()
@@ -321,7 +336,7 @@ else:
             st.rerun()
     voice, summary = st.columns([1, 1.5], vertical_alignment="center")
     with voice:
-        browser_control(data={"kind": "directions", "current": "Demonstration only. " + step.instruction},
+        browser_control(data={"kind": "directions", "current": step.instruction},
                         key="journey_voice")
     with summary:
         mode = "Walk or wheel" if step.mode == "walk" else "Bus"
@@ -333,8 +348,8 @@ else:
             unsafe_allow_html=True,
         )
     if index == len(route.steps) - 1:
-        st.success("You have finished the demonstration.")
+        st.success("You have arrived.")
     with st.expander("View all stops", expanded=False):
-        st.write("Example bus stop → Example midway stop → Example destination stop")
+        st.write(" → ".join(stop_display_name(stop, request.destination) for stop in dict.fromkeys(item.stop for item in route.steps if item.stop)))
     if st.button("Back to directions", use_container_width=True):
         go_to("overview")
