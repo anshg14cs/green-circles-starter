@@ -6,7 +6,8 @@ Run `.venv/bin/streamlit run app.py`. Use localhost on the demo computer,
 
 ## Demo sequence
 
-1. Open the app and allow browser location access. Wait for **Current location found**.
+1. Open the app and allow browser location access. Near a supported station, wait for its name and **Location found**.
+   Otherwise confirm the suggested station or choose another.
 2. Tap **Tap to speak**, allow microphone access, and say “Stepping Hill Hospital”.
 3. Check the large destination text and select **Yes, continue**.
 4. Review **Directions**, then select **Start this journey**.
@@ -17,7 +18,7 @@ Run `.venv/bin/streamlit run app.py`. Use localhost on the demo computer,
 
 Travel needs remain available under **Your travel needs (optional)** before confirmation.
 If speech fails, choose a popular place or expand **Prefer to type your destination?**.
-If location fails, try location again or use the starting-place field that appears.
+If location fails, try location again or choose one of the large station buttons that appear. No street address is needed.
 If permission was denied, change the browser's site permission before retrying.
 Home is only a labelled demo shortcut, with no saved home address.
 
@@ -50,7 +51,8 @@ lives in `src/browser_controls.js`. There is no iframe or extra runtime dependen
 
 - `navigator.geolocation.getCurrentPosition` requests permission and returns actual
   browser latitude, longitude and accuracy into session state. No default coordinates,
-  mapping service or reverse geocoding are used. Device accuracy varies.
+  mapping service or reverse geocoding are used. Device accuracy varies. A local
+  NaPTAN subset matches coordinates to supported stations; see [origin matching](ORIGIN.md).
 - `SpeechRecognition` / `webkitSpeechRecognition` recognises a short destination
   in English (UK). Browser support varies; Chrome is a suitable first demo target.
   Recognition may send audio to the browser vendor's online service and need internet.
@@ -71,8 +73,9 @@ vehicle tracking, real service number, fare, booking or disruption feed.
 
 ## Verification performed
 
-- `.venv/bin/python -m pytest -q`: 30 tests passed, including fare scenarios A–F, boundary times, holidays,
-  mixed modes, pass filtering, booking without personal details and navigation.
+- `.venv/bin/python -m pytest -q`: 52 tests passed, including fare scenarios A–F, boundary times, holidays,
+  mixed modes, pass filtering, booking without personal details, station matching,
+  accuracy/threshold handling, denied location and navigation.
 - Compile checks passed; Streamlit launched on localhost port 8502.
 - Headless Chrome: allowed location with browser-test coordinates; confirmed voice
   destination via an injected recognition result; timeline, all guidance steps,

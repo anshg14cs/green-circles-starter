@@ -10,6 +10,7 @@ from src.browser_controls import browser_control
 from src.contracts import BookingRequest, JourneyStep, RouteOption, TravelPreferences, TravelRequest
 from src.route_overview import journey_summary, route_timeline
 from src.fares import PASS_LABELS, get_fare_for_journey, journey_modes, relevant_passes
+from src.origin import render_origin
 
 st.set_page_config(page_title="Stockport Go", page_icon="🚌", layout="centered")
 st.markdown("""
@@ -147,31 +148,7 @@ def booking_details(request, route):
 st.title("Stockport Go")
 
 if st.session_state.screen in ("plan", "confirm"):
-    if st.session_state.location_status == "found":
-        st.success("✓ Current location found")
-        st.write("Your journey starts from Your current location.")
-    else:
-        location = browser_control(data={"kind": "location"}, key="location_control",
-                                   on_event_change=lambda: None)
-        event = location.event
-        if event:
-            if event["type"] == "location":
-                st.session_state.latitude = event["latitude"]
-                st.session_state.longitude = event["longitude"]
-                st.session_state.location_accuracy = event["accuracy"]
-                st.session_state.location_status = "found"
-                st.session_state.origin = "Your current location"
-            else:
-                st.session_state.location_status = "error"
-                st.session_state.location_error = event["message"]
-            st.rerun()
-        if st.session_state.location_status == "error":
-            st.info(st.session_state.location_error)
-            st.session_state._origin = st.session_state.origin
-            st.text_input("Starting place (if location is unavailable)", key="_origin",
-                          on_change=remember, args=("origin",))
-        else:
-            st.write("Your journey will start from Your current location once it is found.")
+    render_origin()
 
     if st.session_state.screen == "plan":
         st.header("Where would you like to go?")
@@ -208,7 +185,7 @@ if st.session_state.screen in ("plan", "confirm"):
             st.info("Home is a demonstration destination. We do not have your home address.")
         ready = bool(st.session_state.origin.strip())
         if not ready:
-            st.info("Please allow location, or enter a starting place above if location could not be found.")
+            st.info("Please choose your starting station above.")
         if st.button("Yes, continue", type="primary", disabled=not ready, use_container_width=True):
             st.session_state.destination = st.session_state.pending_destination
             st.session_state.travel_request = TravelRequest(

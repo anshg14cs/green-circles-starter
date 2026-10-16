@@ -28,15 +28,15 @@ def test_location_voice_confirmation_and_guidance():
         app = AppTest.from_file("../app.py").run()
         assert not app.exception
         assert not any(widget.label.startswith("Starting place") for widget in app.text_input)
-        send(app, "location_control", {"type": "location", "latitude": 53.4,
-                                       "longitude": -2.1, "accuracy": 20})
-        assert app.session_state.latitude == 53.4  # Test event, never production data.
-        assert app.session_state.longitude == -2.1
+        send(app, "location_control", {"type": "location", "latitude": 53.408833,
+                                       "longitude": -2.164095, "accuracy": 20})
+        assert app.session_state.latitude == 53.408833  # Test event, never production data.
+        assert app.session_state.longitude == -2.164095
         app.checkbox(key="_step_free").check().run()
         send(app, "destination_voice", {"type": "destination", "text": "Stepping Hill Hospital"})
         assert app.session_state.screen == "confirm"
         click(app, "Yes, continue")
-        assert app.session_state.travel_request.origin == "Your current location"
+        assert app.session_state.travel_request.origin == "Stockport Interchange"
         assert app.session_state.travel_request.preferences.step_free
         assert not app.warning
         assert any("Demo route and facilities only" in item.value for item in app.markdown)
@@ -53,27 +53,26 @@ def test_location_voice_confirmation_and_guidance():
         click(app, "Back to directions")
         click(app, "Back")
         assert app.checkbox(key="_step_free").value
-        assert app.session_state.latitude == 53.4
+        assert app.session_state.latitude == 53.408833
 
 
-def test_denied_location_typed_fallback_and_recovery():
+def test_denied_location_station_fallback():
     with patch("src.browser_controls.browser_control", side_effect=control):
         app = AppTest.from_file("../app.py").run()
         send(app, "location_control", {"type": "location_error", "message": "Permission denied"})
         assert app.session_state.latitude is None
-        app.text_input(key="_origin").set_value("Example starting place").run()
+        app.button(key="origin_stockport-rail").click().run()
         app.text_input(key="typed_destination").set_value("Example destination").run()
         click(app, "Use this destination")
         click(app, "Try again")
         click(app, "Home")
         assert any("do not have your home address" in info.value for info in app.info)
         click(app, "Yes, continue")
-        assert app.session_state.travel_request.origin == "Example starting place"
+        assert app.session_state.travel_request.origin == "Stockport railway station"
         click(app, "Back")
-        send(app, "location_control", {"type": "location", "latitude": 53.5,
-                                       "longitude": -2.2, "accuracy": 10})
-        assert app.session_state.origin == "Your current location"
+        assert app.session_state.origin == "Stockport railway station"
         assert not any(widget.label.startswith("Starting place") for widget in app.text_input)
+
 
 
 def test_destination_requires_origin_and_empty_input_is_rejected():
@@ -88,8 +87,8 @@ def test_destination_requires_origin_and_empty_input_is_rejected():
 def test_bookable_request_carries_pass_and_needs_without_personal_details():
     with patch("src.browser_controls.browser_control", side_effect=control):
         app = AppTest.from_file("../app.py").run()
-        send(app, "location_control", {"type": "location", "latitude": 53.4,
-                                       "longitude": -2.1, "accuracy": 20})
+        send(app, "location_control", {"type": "location", "latitude": 53.408833,
+                                       "longitude": -2.164095, "accuracy": 20})
         for key in ("_step_free", "_minimise_walking", "_wheelchair_accessible"):
             app.checkbox(key=key).check().run()
         click(app, "Stepping Hill Hospital")
@@ -102,14 +101,14 @@ def test_bookable_request_carries_pass_and_needs_without_personal_details():
         assert not any("Senior Railcard" in b.label for b in app.button)
         assert not any("tram and train add-on" in b.label for b in app.button)
         text = " ".join(item.value for item in app.markdown)
-        for value in ("Your current location", "Stepping Hill Hospital", "Accessible minibus", "10:00"):
+        for value in ("Stockport Interchange", "Stepping Hill Hospital", "Accessible minibus", "10:00"):
             assert value in text
         click(app, "Older person's travel pass")
         assert any("Your fare: £1.60" in item.value for item in app.markdown)
         click(app, "Confirm booking")
         booking = app.session_state.booking_request
         assert booking.route_id == "demo-minibus"
-        assert booking.origin == "Your current location"
+        assert booking.origin == "Stockport Interchange"
         assert booking.destination == "Stepping Hill Hospital"
         assert not hasattr(booking, "passenger_name") and not hasattr(booking, "phone_number")
         assert booking.travel_pass.value == "older_person"
@@ -141,7 +140,7 @@ def test_booking_back_and_unverified_no_pass_request():
     with patch("src.browser_controls.browser_control", side_effect=control):
         app = AppTest.from_file("../app.py").run()
         send(app, "location_control", {"type": "location_error", "message": "Permission denied"})
-        app.text_input(key="_origin").set_value("Demo starting place").run()
+        app.button(key="origin_stockport-rail").click().run()
         click(app, "Stockport Interchange")
         click(app, "Yes, continue")
         click(app, "Try bookable minibus demo")
@@ -156,3 +155,44 @@ def test_booking_back_and_unverified_no_pass_request():
         click(app, "Confirm booking")
         assert app.session_state.booking_request.fare_pence is None
         assert app.session_state.booking_request.fare_unverified
+
+
+
+def test_distant_station_needs_confirmation_and_passes_canonical_origin():
+    with patch("src.browser_controls.browser_control", side_effect=control):
+        app = AppTest.from_file("../app.py").run()
+        send(app, "location_control", {"type": "location", "latitude": 53.42,
+                                       "longitude": -2.164095, "accuracy": 20})
+        assert app.session_state.origin == ""
+        assert app.session_state.location_status == "nearby"
+        click(app, "Stepping Hill Hospital")
+        assert next(b for b in app.button if b.label == "Yes, continue").disabled
+        click(app, "Yes")
+        assert app.session_state.origin == "Stockport Interchange"
+        assert app.session_state.origin_source == "confirmed"
+        click(app, "Yes, continue")
+        assert app.session_state.travel_request.origin == "Stockport Interchange"
+
+
+def test_distant_station_can_be_replaced_and_poor_accuracy_does_not_auto_select():
+    with patch("src.browser_controls.browser_control", side_effect=control):
+        app = AppTest.from_file("../app.py").run()
+        send(app, "location_control", {"type": "location", "latitude": 53.408833,
+                                       "longitude": -2.164095, "accuracy": 1000})
+        assert app.session_state.origin == ""
+        click(app, "Choose another station")
+        app.button(key="origin_manchester-piccadilly").click().run()
+        assert app.session_state.origin == "Manchester Piccadilly"
+        assert app.session_state.origin_source == "manual"
+
+
+def test_location_retry_after_denial_can_auto_match_another_station():
+    with patch("src.browser_controls.browser_control", side_effect=control):
+        app = AppTest.from_file("../app.py").run()
+        send(app, "location_control", {"type": "location_error", "message": "Permission denied"})
+        assert app.session_state.origin == ""
+        send(app, "location_control", {"type": "location", "latitude": 53.47778,
+                                       "longitude": -2.231334, "accuracy": 10})
+        assert app.session_state.origin == "Manchester Piccadilly"
+        assert app.session_state.origin_source == "automatic"
+        assert not any(b.key.startswith("origin_") for b in app.button if b.key)

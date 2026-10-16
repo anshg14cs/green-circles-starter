@@ -1,0 +1,30 @@
+{
+  "source": "https://naptan.api.dft.gov.uk/v1/access-nodes?dataFormat=csv&atcoAreaCodes=180",
+  "retrieved": "2026-10-16",
+  "stations": [
+    {
+      "id": "stockport-interchange",
+      "name": "Stockport Interchange",
+      "latitude": 53.408833,
+      "longitude": -2.164095,
+      "type": "bus station",
+      "source_id": "1800STIN001"
+    },
+    {
+      "id": "stockport-rail",
+      "name": "Stockport railway station",
+      "latitude": 53.40582,
+      "longitude": -2.162427,
+      "type": "rail station",
+      "source_id": "1800STKP0"
+    },
+    {
+      "id": "manchester-piccadilly",
+      "name": "Manchester Piccadilly",
+      "latitude": 53.47778,
+      "longitude": -2.231334,
+      "type": "rail station",
+      "source_id": "1800MNCRPIC0"
+    }
+  ]
+}

@@ -43,7 +43,7 @@ export default function(component) {
                 setTriggerValue('event', {type: 'location_error', message});
             };
             if (!window.isSecureContext || !navigator.geolocation) {
-                fail('Your browser cannot find your location here. Use a secure connection, or enter your starting place below.');
+                fail('Your browser cannot find your location here. Use a secure connection, or choose your station below.');
                 return;
             }
             navigator.geolocation.getCurrentPosition(
@@ -54,8 +54,8 @@ export default function(component) {
                         longitude: coords.longitude, accuracy: coords.accuracy});
                 },
                 (error) => fail(error.code === 1
-                    ? 'Location permission was not allowed. You can allow location in your browser settings and try again, or enter your starting place below.'
-                    : 'We could not find your location. Please try again, or enter your starting place below.'),
+                    ? 'Location permission was not allowed. You can allow location in your browser settings and try again, or choose your station below.'
+                    : 'We could not find your location. Please try again, or choose your station below.'),
                 {enableHighAccuracy: false, timeout: 12000, maximumAge: 60000}
             );
         };
