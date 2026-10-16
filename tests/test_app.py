@@ -343,3 +343,40 @@ def test_api_failure_does_not_break_voice_to_route_flow(monkeypatch):
         send(app, "destination_voice", {"type": "destination", "text": "Take me to Merseyway but I cannot walk far"})
         click(app, "Yes, continue")
         assert app.session_state.route.id == "demo-low-walking"
+
+
+@pytest.mark.parametrize('reason,permission,code,message', [
+    ('permission_denied', 'denied', None,
+     'Location is turned off for Stockport Go. Allow location in your browser settings, then tap Try location again.'),
+    ('permission_denied', 'prompt', 1,
+     'Location is not allowed. Please allow location in your browser settings and try again.'),
+    ('position_unavailable', 'granted', 2,
+     "We can't find your location right now. Please move somewhere with a better signal and try again."),
+    ('timeout', 'granted', 3, 'Finding your location is taking too long. Please try again.'),
+    ('insecure_context', 'unknown', None,
+     'Location cannot be used from this web address. Open Stockport Go using a secure connection and try again.'),
+    ('unsupported', 'unknown', None,
+     'This browser cannot find your location. Please choose your station below.'),
+])
+def test_structured_location_errors_keep_station_fallback(reason, permission, code, message):
+    with patch('src.browser_controls.browser_control', side_effect=control) as browser:
+        app = AppTest.from_file('../app.py').run()
+        initial = next(call for call in browser.call_args_list if call.kwargs['key'] == 'location_control')
+        assert initial.kwargs['data']['retry'] is False
+        event = dict(type='location_error', reason=reason, permission=permission,
+                     code=code, secureContext=reason != 'insecure_context', message=message)
+        send(app, 'location_control', event)
+        assert app.session_state.location_status == 'error'
+        assert [item.value for item in app.info] == [message]
+        assert app.session_state.location_diagnostics == {key: event[key] for key in
+                                                        ('type', 'reason', 'secureContext', 'permission', 'code')}
+        assert not any(widget.label.startswith('Starting place') for widget in app.text_input)
+        retry = [call for call in browser.call_args_list if call.kwargs['key'] == 'location_control'][-1]
+        assert retry.kwargs['data']['retry'] is True
+        # A new successful result after a failure still uses conservative station matching.
+        send(app, 'location_control', dict(type='location', latitude=53.408833,
+                                          longitude=-2.164095, accuracy=20,
+                                          secureContext=True, permission='granted'))
+        assert app.session_state.origin == 'Stockport Interchange'
+        assert app.session_state.origin_source == 'automatic'
+        assert 'latitude' not in app.session_state.location_diagnostics

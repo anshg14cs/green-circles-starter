@@ -26,6 +26,36 @@ confirm the supported station or choose another. Denied/failed location shows th
 existing retry control plus large **Choose your station** buttons, never an address
 field. Unknown or invalid coordinates also lead to station selection.
 
+## Browser location and troubleshooting
+
+Location is requested only after tapping **Use my current location**, never on
+component mount. Requests use `enableHighAccuracy: true`, `timeout: 20000` and
+`maximumAge: 0`. Failed requests leave **Try location again** available; there is
+no automatic retry or relaxation of the station-matching threshold.
+
+Before requesting, the component checks the secure context and geolocation support.
+Where supported, it queries the geolocation permission: `denied` shows recovery
+instructions without invoking geolocation, while `granted` and `prompt` proceed.
+An absent or throwing Permissions API falls back to the normal browser request.
+Each tap checks permission again, so changing browser settings permits a retry.
+
+Errors distinguish `insecure_context`, `unsupported`, `permission_denied`,
+`position_unavailable`, `timeout`, `request_failed` and unknown failures. Python
+stores `type`, `reason`, `secureContext`, `permission` and `code` in
+`st.session_state.location_diagnostics`. This diagnostic record contains no precise
+coordinates; technical exception text is neither displayed nor logged.
+
+To check in Chrome, launch `streamlit run app.py` and open `http://localhost:8501`
+(or the displayed local port). No permission prompt should appear until **Use my
+current location** is pressed. Allow location in Chrome and in the operating
+system. Accurate coordinates near a supported station should choose it; more
+distant or imprecise results still require confirmation. Chrome DevTools Sensors
+can supply the coordinates in `data/stations.json` to exercise this deterministically.
+To check denial, block location in the site's settings and tap the button: the
+specific permission message and station buttons should appear. Restore permission
+and tap **Try location again** to retry. Remote deployments require HTTPS;
+ordinary HTTP over a LAN address is not equivalent to trusted localhost.
+
 Browser coordinates and accuracy remain in session state. A chosen station stores
 `origin_station_id`, `origin_source` (`automatic`, `confirmed` or `manual`) and the
 canonical station name in `origin`. The existing `TravelRequest.origin` receives

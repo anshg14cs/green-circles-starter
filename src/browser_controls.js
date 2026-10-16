@@ -33,37 +33,77 @@ export default function(component) {
     };
 
     if (data.kind === 'location') {
-        const request = () => {
-            retry.disabled = true;
-            status.textContent = 'Finding your current location… Please choose Allow if your browser asks.';
-            const fail = (message) => {
-                // The styled Streamlit info box displays this error once.
-                status.textContent = '';
-                retry.disabled = false;
-                setTriggerValue('event', {type: 'location_error', message});
+        const state = root.locationState ??= {pending: false, failed: false};
+        const request = async () => {
+            if (state.pending) return;
+            state.pending = true;
+            root.paintLocation();
+            let permission = 'unknown';
+            const diagnostics = () => ({secureContext: window.isSecureContext, permission});
+            const fail = (reason, message, code = null) => {
+                state.pending = false;
+                state.failed = true;
+                root.paintLocation();
+                // Show the explanation once, in the styled Python fallback UI.
+                if (root.isConnected) setTriggerValue('event', {
+                    type: 'location_error', reason, message, code, ...diagnostics()
+                });
             };
-            if (!window.isSecureContext || !navigator.geolocation) {
-                fail('Your browser cannot find your location here. Use a secure connection, or choose your station below.');
+            if (!window.isSecureContext) {
+                fail('insecure_context', 'Location cannot be used from this web address. Open Stockport Go using a secure connection and try again.');
                 return;
             }
-            navigator.geolocation.getCurrentPosition(
-                ({coords}) => {
-                    status.textContent = '✓ Current location found';
-                    retry.disabled = false;
-                    setTriggerValue('event', {type: 'location', latitude: coords.latitude,
-                        longitude: coords.longitude, accuracy: coords.accuracy});
-                },
-                (error) => fail(error.code === 1
-                    ? 'Location permission was not allowed. You can allow location in your browser settings and try again, or choose your station below.'
-                    : 'We could not find your location. Please try again, or choose your station below.'),
-                {enableHighAccuracy: false, timeout: 12000, maximumAge: 60000}
-            );
+            if (!navigator.geolocation) {
+                fail('unsupported', 'This browser cannot find your location. Please choose your station below.');
+                return;
+            }
+            // Some browsers do not support this query. Geolocation still works without it.
+            try {
+                if (navigator.permissions?.query) {
+                    permission = (await navigator.permissions.query({name: 'geolocation'})).state;
+                }
+            } catch (_) { /* Fall back to the browser's normal permission request. */ }
+            if (!root.isConnected) { state.pending = false; return; }
+            if (permission === 'denied') {
+                fail('permission_denied', 'Location is turned off for Stockport Go. Allow location in your browser settings, then tap Try location again.');
+                return;
+            }
+            try {
+                navigator.geolocation.getCurrentPosition(
+                    ({coords}) => {
+                        state.pending = false;
+                        root.paintLocation();
+                        if (root.isConnected) setTriggerValue('event', {
+                            type: 'location', latitude: coords.latitude,
+                            longitude: coords.longitude, accuracy: coords.accuracy,
+                            ...diagnostics()
+                        });
+                    },
+                    (error) => {
+                        const failures = {
+                            1: ['permission_denied', 'Location is not allowed. Please allow location in your browser settings and try again.'],
+                            2: ['position_unavailable', "We can't find your location right now. Please move somewhere with a better signal and try again."],
+                            3: ['timeout', 'Finding your location is taking too long. Please try again.']
+                        };
+                        const [reason, message] = failures[error.code] ??
+                            ['unknown', 'We could not find your location. Please try again, or choose your station below.'];
+                        fail(reason, message, error.code);
+                    },
+                    {enableHighAccuracy: true, timeout: 20000, maximumAge: 0}
+                );
+            } catch (_) {
+                fail('request_failed', 'We could not find your location. Please try again, or choose your station below.');
+            }
         };
-        const retry = button('Try location again', request);
-        if (!root.locationRequested) {
-            root.locationRequested = true;
-            request();
-        }
+        const retry = button('Use my current location', request);
+        root.paintLocation = () => {
+            retry.disabled = state.pending;
+            retry.textContent = state.failed || data.retry ? 'Try location again' : 'Use my current location';
+            status.textContent = state.pending
+                ? 'Finding your current location… Please choose Allow if your browser asks.' : '';
+        };
+        root.paintLocation();
+        // Deliberately no request on mount: permission follows an explicit tap.
         return;
     }
 

@@ -34,10 +34,14 @@ def render_origin():
     if st.session_state.location_status == "found":
         st.session_state.location_status = "locating"
     if st.session_state.location_status in ("locating", "error"):
-        location = browser_controls.browser_control(data={"kind": "location"}, key="location_control",
+        location = browser_controls.browser_control(data={"kind": "location", "retry": st.session_state.location_status == "error"}, key="location_control",
                                                    on_event_change=lambda: None)
         event = location.event
         if event:
+            # Keep diagnostics separate from precise coordinates and out of the normal UI.
+            st.session_state.location_diagnostics = {
+                key: event.get(key) for key in ("type", "reason", "secureContext", "permission", "code")
+            }
             if event["type"] == "location":
                 st.session_state.latitude = event.get("latitude")
                 st.session_state.longitude = event.get("longitude")
