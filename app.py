@@ -121,10 +121,6 @@ def render_preferences(title):
             st.checkbox(label, key=f"_{key}", on_change=remember, args=(key,))
 
 
-def demo_notice():
-    st.warning("Demonstration only — not a real route. Do not use these directions to travel.")
-
-
 def booking_details(request, route):
     st.subheader("Your journey")
     transport = "Accessible minibus" if route.fare_service == "ring_and_ride" else route.name
@@ -316,7 +312,6 @@ else:
     st.header("Journey preview" if is_preview else "Your journey")
     index = st.session_state.step_index
     step = route.steps[index]
-    demo_notice()
     st.write(f"Step {index + 1} of {len(route.steps)}")
     # Present the same instruction as a main action with any supporting sentences below.
     action, separator, detail = step.instruction.partition(". ")
